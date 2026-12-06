@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LowpassLab – So sánh bộ lọc thông thấp Ideal · Gaussian · Butterworth</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="/static/style.css?v=5" rel="stylesheet">
+</head>
+<body>
+
+<header class="sticky-top bg-white shadow-sm" id="topbar">
+  <nav class="container-xl d-flex align-items-center gap-3 py-2">
+    <a href="#" class="brand" data-goto="1">Lowpass<span>Lab</span></a>
+    <div class="steps ms-auto" id="stepNav">
+      <button class="step active" data-goto="1"><b>01</b><span>Trang chủ</span></button>
+      <button class="step" data-goto="2"><b>02</b><span>Tải ảnh</span></button>
+      <button class="step" data-goto="3"><b>03</b><span>Xử lý &amp; so sánh</span></button>
+      <button class="step" data-goto="4"><b>04</b><span>Phân tích Fourier</span></button>
+      <button class="step" data-goto="5"><b>05</b><span>Đánh giá</span></button>
+    </div>
+    <button class="btn btn-sm btn-outline-dark" id="btnPresent" title="Chế độ trình chiếu toàn màn hình">▶ Trình chiếu</button>
+  </nav>
+
+  <!-- Thanh điều khiển cố định, chia hai nhóm tham số -->
+  <div id="controls" class="controls border-top d-none">
+    <div class="container-xl py-2">
+      <div class="row g-3 align-items-stretch">
+        <div class="col-lg-5">
+          <div class="cgroup">
+            <div class="gtitle">Tham số bộ lọc <small>(cập nhật ngay)</small></div>
+            <div class="d-flex flex-wrap align-items-end gap-3">
+              <div class="ctl">
+                <label for="d0">D₀ = <output data-out="d0">30</output> <small>chu kỳ/ảnh</small></label>
+                <input type="range" class="form-range" id="d0" data-bind="d0" min="2" max="200" value="30">
+              </div>
+              <div class="ctl ctl-sm">
+                <label for="nOrder">Bậc n = <output data-out="n">2</output></label>
+                <input type="range" class="form-range" id="nOrder" data-bind="n" min="1" max="10" value="2">
+              </div>
+              <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" id="pad" data-bind="pad" checked>
+                <label class="form-check-label small" for="pad">Reflect padding</label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="cgroup">
+            <div class="gtitle">Tham số đánh giá <small>(bấm “Áp dụng” để cập nhật)</small></div>
+            <div class="d-flex flex-wrap align-items-end gap-3">
+              <div class="ctl ctl-sm">
+                <label for="noiseBar">Nhiễu σ = <output data-out="noise">0</output></label>
+                <input type="range" class="form-range" id="noiseBar" data-bind="noise" data-eval min="0" max="60" step="5" value="0">
+              </div>
+              <div class="nf"><label for="cLo">Canny thấp</label><input type="number" id="cLo" data-bind="cLo" data-eval class="form-control form-control-sm" value="50" min="0" max="500"></div>
+              <div class="nf"><label for="cHi">Canny cao</label><input type="number" id="cHi" data-bind="cHi" data-eval class="form-control form-control-sm" value="150" min="1" max="500"></div>
+              <div class="nf"><label for="seed">Random seed</label><input type="number" id="seed" data-bind="seed" data-eval class="form-control form-control-sm" value="42" min="0"></div>
+              <div class="nf"><label for="tol">Dung sai biên</label>
+                <select id="tol" data-bind="tol" data-eval class="form-select form-select-sm"><option value="0">0 px</option><option value="1" selected>1 px</option><option value="2">2 px</option><option value="3">3 px</option></select></div>
+              <div class="nf"><label for="gtBar">Ground Truth</label>
+                <select id="gtBar" data-bind="gt" class="form-select form-select-sm"><option value="1" selected>Có GT</option><option value="0">Không có GT</option></select></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="d-flex align-items-center gap-2 mt-2">
+        <button class="btn btn-dark btn-sm" id="btnApply">Áp dụng</button>
+        <button class="btn btn-outline-secondary btn-sm" id="btnReset">Reset</button>
+        <span id="pendingNote" class="small text-warning-emphasis d-none">● Có thay đổi chưa áp dụng</span>
+        <span id="busy" class="spinner-border spinner-border-sm text-secondary d-none" role="status"></span>
+        <span class="ms-auto small text-muted" id="stateLine"></span>
+      </div>
+    </div>
+  </div>
+</header>
+<div id="controls-spacer" class="d-none"></div>
+
+<div class="container-xl pt-3"><div id="alert" class="alert alert-warning d-none py-2 small"></div></div>
+
+<main class="container-xl pb-5">
+
+  <!-- ================= 01. TRANG CHỦ ================= -->
+  <section class="page" id="page-1">
+    <div class="hero">
+      <p class="eyebrow">Xử lý ảnh và thị giác máy tính</p>
+      <h1>So sánh các bộ lọc thông thấp<br>Ideal, Gaussian và Butterworth</h1>
+      <p class="lead">Cài đặt ba bộ lọc thông thấp trong miền Fourier, khảo sát ảnh hưởng của tần số cắt D₀,
+        rồi kết hợp phát hiện biên Sobel và Canny để đo mức làm trơn và khả năng giữ chi tiết.</p>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-dark btn-lg" data-goto="2">Bắt đầu xử lý ảnh →</button>
+        <button class="btn btn-outline-secondary btn-lg" id="btnSampleHome">Dùng ảnh mẫu</button>
+      </div>
+    </div>
+
+    <div class="row g-3 mt-2">
+      <div class="col-lg-4">
+        <div class="card fcard h-100" style="--c:var(--ideal)"><div class="card-body">
+          <h5>Ideal Low-Pass</h5>
+          <div class="formula">H(u,v) = 1 nếu D(u,v) ≤ D₀<br>H(u,v) = 0 nếu D(u,v) &gt; D₀</div>
+          <p class="small mb-0">Cắt cụt tần số ngay tại D₀. Làm trơn mạnh nhưng đáp ứng xung dạng sinc/Bessel
+            gây hiện tượng <b>vòng (ringing)</b> quanh cạnh.</p>
+        </div></div>
+      </div>
+      <div class="col-lg-4">
+        <div class="card fcard h-100" style="--c:var(--gaussian)"><div class="card-body">
+          <h5>Gaussian Low-Pass</h5>
+          <div class="formula">H(u,v) = exp( −D²(u,v) / (2·D₀²) )</div>
+          <p class="small mb-0">Suy giảm liên tục, đáp ứng xung cũng là Gaussian nên <b>không có ringing</b>.
+            Đổi lại cạnh bị mờ đều hơn.</p>
+        </div></div>
+      </div>
+      <div class="col-lg-4">
+        <div class="card fcard h-100" style="--c:var(--butter)"><div class="card-body">
+          <h5>Butterworth Low-Pass</h5>
+          <div class="formula">H(u,v) = 1 / ( 1 + (D/D₀)<sup>2n</sup> )</div>
+          <p class="small mb-0">Bậc n điều chỉnh độ dốc: n nhỏ giống Gaussian, n lớn tiến dần tới Ideal
+            (và ringing tăng dần theo n).</p>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="card mt-3"><div class="card-body">
+      <h6 class="mb-3">Quy trình đánh giá thống nhất</h6>
+      <ol class="flow">
+        <li>Ảnh gốc sạch (Ground Truth)</li><li>+ nhiễu Gaussian (tùy chọn)</li><li>FFT → phổ</li><li>Mặt nạ H</li>
+        <li>Nhân phổ × H</li><li>IFFT</li><li>Sobel / Canny</li><li>Chỉ số so với cùng một GT</li>
+      </ol>
+      <p class="small text-muted mb-0">Cả ba bộ lọc dùng cùng ảnh đầu vào, cùng phổ, cùng ảnh tham chiếu, cùng kích thước và cùng thang 8-bit.
+        D(u,v) là khoảng cách tới gốc phổ, đo theo chu kỳ/ảnh; D₀ cũng là bán kính vòng tròn đỏ trên ảnh phổ ở bước 04.</p>
+    </div></div>
+  </section>
+
+  <!-- ================= 02. TẢI ẢNH ================= -->
+  <section class="page d-none" id="page-2">
+    <h2 class="ptitle">02 · Tải ảnh đầu vào</h2>
+    <div class="row g-4">
+      <div class="col-lg-6">
+        <label class="dropzone" id="dropzone" for="fileInput">
+          <input type="file" id="fileInput" accept="image/*" hidden>
+          <div class="dz-inner">
+            <div class="dz-title">Chọn ảnh từ máy tính</div>
+            <div class="small text-muted">hoặc kéo thả vào đây · PNG, JPG, BMP</div>
+          </div>
+        </label>
+        <button class="btn btn-outline-secondary btn-sm mt-2" id="btnSample">Dùng ảnh mẫu tổng hợp</button>
+        <p class="small text-muted mt-2 mb-0">Ảnh mẫu có cạnh sắc, bàn cờ, vạch mảnh, texture và chữ, rất phù hợp để quan sát ringing và độ mờ.</p>
+      </div>
+      <div class="col-lg-6">
+        <div class="preview" id="previewBox"><span class="text-muted small">Xem trước ảnh sẽ hiển thị ở đây</span>
+          <img id="preview" class="d-none" alt="Xem trước"></div>
+        <div class="small text-muted mt-1" id="fileInfo"></div>
+      </div>
+    </div>
+
+    <div class="row g-4 mt-1">
+      <div class="col-md-4">
+        <h6>Chế độ ảnh</h6>
+        <div class="btn-group" role="group">
+          <input type="radio" class="btn-check" name="mode" id="modeGray" value="0" checked>
+          <label class="btn btn-outline-dark" for="modeGray">Ảnh xám</label>
+          <input type="radio" class="btn-check" name="mode" id="modeColor" value="1">
+          <label class="btn btn-outline-dark" for="modeColor">Ảnh màu</label>
+        </div>
+        <p class="small text-muted mt-2 mb-0">Ảnh màu được lọc riêng từng kênh B, G, R; biên và chỉ số tính trên ảnh xám tương ứng.</p>
+      </div>
+      <div class="col-md-4">
+        <h6>Ground Truth</h6>
+        <div class="btn-group" role="group">
+          <input type="radio" class="btn-check" name="gtmode" id="gtYes" value="1" checked>
+          <label class="btn btn-outline-dark" for="gtYes">Có Ground Truth</label>
+          <input type="radio" class="btn-check" name="gtmode" id="gtNo" value="0">
+          <label class="btn btn-outline-dark" for="gtNo">Không có</label>
+        </div>
+        <p class="small text-muted mt-2 mb-0"><b>Có</b>: ảnh tải lên là ảnh sạch, đủ mọi chỉ số.
+          <b>Không</b>: ảnh có thể đã nhiễu/nén; chỉ tính chỉ số không cần ảnh chuẩn (năng lượng, độ nét, ringing, Sobel).</p>
+      </div>
+      <div class="col-md-4" id="noiseBox">
+        <h6>Nhiễu Gaussian <small class="text-muted">(tùy chọn)</small></h6>
+        <label for="noise" class="small">σ = <output data-out="noise">0</output></label>
+        <input type="range" class="form-range" id="noise" data-bind="noise" data-eval min="0" max="60" step="5" value="0">
+        <p class="small text-muted mb-0">Khi σ &gt; 0, ảnh sạch là Ground Truth còn ảnh đầu vào = GT + nhiễu: chỉ số cho biết bộ lọc khôi phục ảnh sạch tốt đến đâu.</p>
+      </div>
+    </div>
+    <button class="btn btn-dark mt-4" id="btnToProcess" disabled>Tiếp tục: xử lý và so sánh →</button>
+  </section>
+
+  <!-- ================= 03. XỬ LÝ VÀ SO SÁNH ================= -->
+  <section class="page d-none" id="page-3">
+    <h2 class="ptitle">03 · Xử lý và so sánh</h2>
+
+    <div class="blk" data-slide="compare" data-title="Ảnh gốc, ảnh nhiễu và ba bộ lọc">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <p class="text-muted small mb-0">Kéo thanh D₀ và bậc n để xem ảnh thay đổi ngay. Bấm vào ảnh để phóng to; ⬇ để tải ảnh riêng.</p>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Màu / xám">
+          <input type="radio" class="btn-check" name="mode3" id="m3gray" value="0" checked>
+          <label class="btn btn-outline-dark" for="m3gray">Xám</label>
+          <input type="radio" class="btn-check" name="mode3" id="m3color" value="1">
+          <label class="btn btn-outline-dark" for="m3color">Màu</label>
+        </div>
+      </div>
+      <div class="row row-cols-2 row-cols-lg-5 g-3" id="resultRow">
+        <div class="col pcol"><figure class="panel" data-name="ground_truth"><img data-img="original" alt="">
+          <figcaption><b>Ground Truth</b><br><span class="mm" data-size></span></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel" data-name="input"><img data-img="input" alt="">
+          <figcaption><b id="inputCap">Ảnh đầu vào</b><br><span class="mm" data-size></span></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-ideal" data-name="ideal"><img data-img="filtered_ideal" alt="">
+          <figcaption><b>Ideal</b> <span class="mm">D₀=<span data-info="d0"></span></span><br><span class="mm" data-size></span><br>
+            <span class="mm">PSNR <span data-metric="ideal.psnr"></span> dB · SSIM <span data-metric="ideal.ssim"></span></span></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-gaussian" data-name="gaussian"><img data-img="filtered_gaussian" alt="">
+          <figcaption><b>Gaussian</b> <span class="mm">D₀=<span data-info="d0"></span></span><br><span class="mm" data-size></span><br>
+            <span class="mm">PSNR <span data-metric="gaussian.psnr"></span> dB · SSIM <span data-metric="gaussian.ssim"></span></span></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-butter" data-name="butterworth"><img data-img="filtered_butterworth" alt="">
+          <figcaption><b>Butterworth</b> <span class="mm">D₀=<span data-info="d0"></span>, n=<span data-info="n"></span></span><br><span class="mm" data-size></span><br>
+            <span class="mm">PSNR <span data-metric="butterworth.psnr"></span> dB · SSIM <span data-metric="butterworth.ssim"></span></span></figcaption></figure></div>
+      </div>
+    </div>
+
+    <div class="blk card mt-4" data-slide="slider" data-title="So sánh Before / After"><div class="card-body">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <h5 class="mb-0">Before / After</h5>
+        <div class="d-flex gap-2 align-items-center small">
+          Trước <select id="baLeft" class="form-select form-select-sm w-auto"></select>
+          Sau <select id="baRight" class="form-select form-select-sm w-auto">
+            <option value="filtered_ideal">Ideal</option><option value="filtered_gaussian" selected>Gaussian</option><option value="filtered_butterworth">Butterworth</option></select>
+        </div>
+      </div>
+      <div class="ba" id="ba">
+        <img id="baImgR" alt="Sau"><img id="baImgL" alt="Trước">
+        <div class="ba-line" id="baLine"></div>
+        <span class="ba-tag ba-l" id="baTagL">Trước</span><span class="ba-tag ba-r" id="baTagR">Sau</span>
+      </div>
+      <input type="range" class="form-range mt-2" id="baRange" min="0" max="100" value="50" aria-label="Thanh chia đôi">
+    </div></div>
+
+    <div class="blk card mt-4" data-slide="sweepgrid" data-title="Khảo sát ảnh hưởng của tần số cắt"><div class="card-body">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <div>
+          <h5 class="mb-0">Khảo sát ảnh hưởng của tần số cắt</h5>
+          <div class="small text-muted">Ba bộ lọc × bốn giá trị D₀ trải đều (thang log) trong khoảng đã chọn ở mục khảo sát (bước 05); giữ cố định ảnh, nhiễu, seed, Canny và bậc n.</div>
+        </div>
+        <button class="btn btn-dark" data-act="runSweep">Chạy khảo sát D₀</button>
+      </div>
+      <div id="sweepGrid"><div class="text-muted small py-3">Chưa khảo sát.</div></div>
+    </div></div>
+  </section>
+
+  <!-- ================= 04. PHÂN TÍCH FOURIER ================= -->
+  <section class="page d-none" id="page-4">
+    <h2 class="ptitle">04 · Phân tích Fourier</h2>
+
+    <div class="blk" data-slide="spectrum" data-title="Phổ Fourier">
+      <h5 class="gh"><b>01</b> Phổ Fourier <small>biên độ và vòng D₀</small></h5>
+      <div class="row g-3 align-items-center">
+        <div class="col-md-5"><figure class="panel mb-0"><img data-img="spectrum_marked" alt="">
+          <figcaption>Phổ biên độ log(1+|F|) của ảnh đầu vào. Vòng đỏ: D₀ = <b data-info="d0"></b>.
+            Tâm là tần số 0 (thành phần DC); càng xa tâm là tần số càng cao.</figcaption></figure></div>
+        <div class="col-md-7"><div class="card"><div class="card-body">
+          <h6>Hàm truyền đạt H theo bán kính D</h6>
+          <div class="chart-box"><canvas id="ch-radial"></canvas></div>
+          <p class="small text-muted mb-0 mt-1">Cả ba đường đi qua H(0) = 1. Tại D = D₀: Ideal nhảy 1 → 0, Gaussian = 0,607, Butterworth = 0,5.</p>
+        </div></div></div>
+      </div>
+    </div>
+
+    <div class="blk mt-4" data-slide="masks" data-title="Mặt nạ lọc và phổ sau lọc">
+      <h5 class="gh"><b>02</b> Mặt nạ lọc <small>so sánh ba mặt nạ 2D và phổ sau lọc</small></h5>
+      <div class="row g-3">
+        <div class="col-md-4"><div class="card f-card f-ideal"><div class="card-body">
+          <h6>Ideal</h6>
+          <div class="row g-2">
+            <div class="col-6"><figure class="panel"><img data-img="mask_ideal" alt=""><figcaption>Mặt nạ H</figcaption></figure></div>
+            <div class="col-6"><figure class="panel"><img data-img="spec_ideal" alt=""><figcaption>Phổ sau lọc</figcaption></figure></div>
+          </div>
+          <div class="small mt-2">Năng lượng phổ giữ lại: <b><span data-metric="ideal.energy"></span>%</b></div>
+        </div></div></div>
+        <div class="col-md-4"><div class="card f-card f-gaussian"><div class="card-body">
+          <h6>Gaussian</h6>
+          <div class="row g-2">
+            <div class="col-6"><figure class="panel"><img data-img="mask_gaussian" alt=""><figcaption>Mặt nạ H</figcaption></figure></div>
+            <div class="col-6"><figure class="panel"><img data-img="spec_gaussian" alt=""><figcaption>Phổ sau lọc</figcaption></figure></div>
+          </div>
+          <div class="small mt-2">Năng lượng phổ giữ lại: <b><span data-metric="gaussian.energy"></span>%</b></div>
+        </div></div></div>
+        <div class="col-md-4"><div class="card f-card f-butter"><div class="card-body">
+          <h6>Butterworth (n = <span data-info="n"></span>)</h6>
+          <div class="row g-2">
+            <div class="col-6"><figure class="panel"><img data-img="mask_butterworth" alt=""><figcaption>Mặt nạ H</figcaption></figure></div>
+            <div class="col-6"><figure class="panel"><img data-img="spec_butterworth" alt=""><figcaption>Phổ sau lọc</figcaption></figure></div>
+          </div>
+          <div class="small mt-2">Năng lượng phổ giữ lại: <b><span data-metric="butterworth.energy"></span>%</b></div>
+        </div></div></div>
+      </div>
+    </div>
+
+    <div class="blk mt-4" data-slide="psf" data-title="PSF 2D, 3D và mặt cắt">
+      <h5 class="gh"><b>03</b> PSF 2D <small>PSF = IFFT{H}; heatmap, 3D surface, mặt cắt 1D</small></h5>
+      <div class="d-flex flex-wrap align-items-center gap-3 mb-2 small">
+        <span>Thang màu heatmap: ±<output id="psfScaleOut">0.30</output> so với đỉnh</span>
+        <input type="range" class="form-range psf-range" id="psfScale" min="0.05" max="1" step="0.05" value="0.3" aria-label="Thang màu PSF">
+        <span class="text-muted">Xanh = âm, đỏ = dương, trắng = 0. Giữ nguyên dấu; không lấy trị tuyệt đối.</span>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-4"><div class="card f-card f-ideal"><div class="card-body">
+          <h6>Ideal <small class="text-muted" id="psfSt-ideal"></small></h6>
+          <canvas class="psf-canvas" id="psf-ideal" width="10" height="10"></canvas>
+          <div class="plot3d" id="s3d-ideal"></div>
+        </div></div></div>
+        <div class="col-md-4"><div class="card f-card f-gaussian"><div class="card-body">
+          <h6>Gaussian <small class="text-muted" id="psfSt-gaussian"></small></h6>
+          <canvas class="psf-canvas" id="psf-gaussian" width="10" height="10"></canvas>
+          <div class="plot3d" id="s3d-gaussian"></div>
+        </div></div></div>
+        <div class="col-md-4"><div class="card f-card f-butter"><div class="card-body">
+          <h6>Butterworth <small class="text-muted" id="psfSt-butterworth"></small></h6>
+          <canvas class="psf-canvas" id="psf-butterworth" width="10" height="10"></canvas>
+          <div class="plot3d" id="s3d-butterworth"></div>
+        </div></div></div>
+      </div>
+      <div class="card mt-3"><div class="card-body">
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+          <h6 class="mb-0">Mặt cắt 1D qua PSF</h6>
+          <div class="btn-group btn-group-sm" role="group">
+            <input type="radio" class="btn-check" name="psfDir" id="psfH" value="h" checked><label class="btn btn-outline-dark" for="psfH">Ngang</label>
+            <input type="radio" class="btn-check" name="psfDir" id="psfV" value="v"><label class="btn btn-outline-dark" for="psfV">Dọc</label>
+          </div>
+          <label class="small mb-0" for="psfOff">Lệch tâm: <output id="psfOffOut">0</output> px</label>
+          <input type="range" class="form-range psf-range" id="psfOff" min="-24" max="24" step="1" value="0">
+        </div>
+        <div class="chart-box tall"><canvas id="ch-psf"></canvas></div>
+        <p class="small text-muted mb-0 mt-2">PSF chuẩn hóa theo giá trị ở tâm (đỉnh = 1) và giữ dấu. Ideal có các thùy phụ dao động âm/dương (nguồn gốc ringing),
+          Gaussian là một đỉnh trơn không có thùy âm, Butterworth nằm giữa và thùy phụ rõ hơn khi n tăng.</p>
+      </div></div>
+    </div>
+
+    <div class="blk mt-4" data-slide="bands" data-title="Năng lượng theo dải tần">
+      <h5 class="gh"><b>04</b> Năng lượng tần số <small>thấp – trung bình – cao</small></h5>
+      <div class="row g-3">
+        <div class="col-lg-7"><div class="card h-100"><div class="card-body">
+          <h6>Tỉ lệ năng lượng giữ lại R<sub>k</sub> (%) theo dải tần</h6>
+          <div class="chart-box tall"><canvas id="ch-bands"></canvas></div>
+        </div></div></div>
+        <div class="col-lg-5"><div class="card h-100"><div class="card-body">
+          <h6>Bảng năng lượng theo dải</h6>
+          <div class="table-responsive"><table class="table table-sm metric-table align-middle mb-2" id="bandTable"></table></div>
+          <p class="small text-muted mb-0">R<sub>k</sub> = Σ<sub>B<sub>k</sub></sub>|F·H|² / Σ<sub>B<sub>k</sub></sub>|F|² × 100%. Ngưỡng dải theo tần số Nyquist (= min(M,N)/2) là quy ước cố định
+            cho cả thí nghiệm; dải cao gồm cả góc phổ vượt Nyquist. Dải thấp chứa thành phần DC nên chiếm phần lớn năng lượng ảnh tự nhiên.</p>
+        </div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 05. ĐÁNH GIÁ KẾT QUẢ ================= -->
+  <section class="page d-none" id="page-5">
+    <h2 class="ptitle">05 · Đánh giá kết quả</h2>
+
+    <!-- 1. Phát hiện biên -->
+    <div class="blk" data-slide="edges" data-title="Phát hiện biên Sobel và Canny">
+      <h5>1 · Phát hiện biên</h5>
+      <div class="row row-cols-2 row-cols-lg-5 g-2 align-items-end" id="edgeGrid">
+        <div class="col pcol"><figure class="panel"><img data-img="sobel_ref" alt=""><figcaption data-edgecap="Sobel">Sobel · gốc</figcaption></figure></div>
+        <div class="col pcol"><figure class="panel"><img data-img="sobel_input" alt=""><figcaption>Sobel · có nhiễu</figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-ideal"><img data-img="sobel_ideal" alt=""><figcaption><b>Sobel · Ideal</b></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-gaussian"><img data-img="sobel_gaussian" alt=""><figcaption><b>Sobel · Gaussian</b></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-butter"><img data-img="sobel_butterworth" alt=""><figcaption><b>Sobel · Butterworth</b></figcaption></figure></div>
+        <div class="w-100"></div>
+        <div class="col pcol"><figure class="panel"><img data-img="canny_ref" alt=""><figcaption data-edgecap="Canny">Canny · gốc</figcaption></figure></div>
+        <div class="col pcol"><figure class="panel"><img data-img="canny_input" alt=""><figcaption>Canny · có nhiễu</figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-ideal"><img data-img="canny_ideal" alt=""><figcaption><b>Canny · Ideal</b></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-gaussian"><img data-img="canny_gaussian" alt=""><figcaption><b>Canny · Gaussian</b></figcaption></figure></div>
+        <div class="col pcol"><figure class="panel f-butter"><img data-img="canny_butterworth" alt=""><figcaption><b>Canny · Butterworth</b></figcaption></figure></div>
+      </div>
+      <p class="small text-muted mt-1">Ảnh Sobel của mọi cột dùng chung một thang độ sáng (theo ảnh tham chiếu) nên cạnh yếu đi sau lọc sẽ tối hơn thấy rõ. Mọi ảnh Canny dùng cùng ngưỡng.</p>
+    </div>
+
+    <!-- 2. Difference Map -->
+    <div class="blk mt-4" data-slide="diff" data-title="Difference Map">
+      <h5>2 · Bản đồ sai khác (Difference Map)</h5>
+      <div id="diffNoGt" class="alert alert-secondary small d-none">Không có Ground Truth nên không thể tạo bản đồ sai khác hợp lệ.</div>
+      <div id="diffBody">
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2 small">
+          <div class="btn-group btn-group-sm" role="group">
+            <input type="radio" class="btn-check" name="diffMode" id="dmGray" value="gray"><label class="btn btn-outline-dark" for="dmGray">Grayscale</label>
+            <input type="radio" class="btn-check" name="diffMode" id="dmHeat" value="heat" checked><label class="btn btn-outline-dark" for="dmHeat">Heatmap</label>
+          </div>
+          <label class="mb-0" for="diffGain">Độ khuếch đại ×<output id="diffGainOut">4</output></label>
+          <input type="range" class="form-range psf-range" id="diffGain" min="1" max="16" step="1" value="4">
+          <span class="text-muted">D = |GT − ảnh lọc|. Khuếch đại chỉ phục vụ hiển thị, không dùng để tính PSNR/SSIM; file gốc và file khuếch đại đều có trong gói xuất.</span>
+        </div>
+        <div class="row row-cols-2 row-cols-lg-4 g-2">
+          <div class="col"><figure class="panel"><img data-img="__gt" alt=""><figcaption><b>Ground Truth</b></figcaption></figure></div>
+          <div class="col"><figure class="panel f-ideal"><canvas class="diff-cv" data-diff="ideal"></canvas><figcaption><b>GT ↔ Ideal</b><br><span class="mm" data-diffstat="ideal"></span></figcaption></figure></div>
+          <div class="col"><figure class="panel f-gaussian"><canvas class="diff-cv" data-diff="gaussian"></canvas><figcaption><b>GT ↔ Gaussian</b><br><span class="mm" data-diffstat="gaussian"></span></figcaption></figure></div>
+          <div class="col"><figure class="panel f-butter"><canvas class="diff-cv" data-diff="butterworth"></canvas><figcaption><b>GT ↔ Butterworth</b><br><span class="mm" data-diffstat="butterworth"></span></figcaption></figure></div>
+        </div>
+        <div class="d-flex align-items-center gap-2 mt-2 small" id="diffLegend">
+          <span>Sai khác thấp</span><span class="jetbar"></span><span>cao (sau khuếch đại)</span>
+          <span class="text-muted ms-2">xanh đậm = rất thấp · xanh lá = thấp · vàng = trung bình · đỏ = cao</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. ROI -->
+    <div class="blk mt-4" data-slide="roi" data-title="Phân tích vùng quan tâm (ROI)">
+      <h5>3 · Phân tích vùng quan tâm (ROI Zoom)</h5>
+      <div class="row g-3">
+        <div class="col-lg-4">
+          <div class="roi-src" id="roiWrap"><img id="roiImg" alt="Chọn vùng"><div class="roi-box" id="roiBox"></div></div>
+          <div class="small text-muted mt-1">Kéo chuột trên ảnh để khoanh vùng mới.</div>
+          <div class="row g-2 mt-1 small">
+            <div class="col-3"><label>X</label><input type="number" id="roiX" class="form-control form-control-sm" min="0"></div>
+            <div class="col-3"><label>Y</label><input type="number" id="roiY" class="form-control form-control-sm" min="0"></div>
+            <div class="col-3"><label>Width</label><input type="number" id="roiW" class="form-control form-control-sm" min="4"></div>
+            <div class="col-3"><label>Height</label><input type="number" id="roiH" class="form-control form-control-sm" min="4"></div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 mt-2 align-items-center">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Phóng đại">
+              <input type="radio" class="btn-check" name="roiZoom" id="rz2" value="2"><label class="btn btn-outline-dark" for="rz2">2×</label>
+              <input type="radio" class="btn-check" name="roiZoom" id="rz4" value="4" checked><label class="btn btn-outline-dark" for="rz4">4×</label>
+              <input type="radio" class="btn-check" name="roiZoom" id="rz8" value="8"><label class="btn btn-outline-dark" for="rz8">8×</label>
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" id="roiPick">Chọn lại vùng</button>
+            <button class="btn btn-sm btn-outline-secondary" id="roiReset">Đặt lại ROI</button>
+          </div>
+          <div class="small text-muted mt-1">Phóng đại đặt kích thước vùng = kích thước ảnh / hệ số, giữ nguyên tâm. Bốn ảnh luôn dùng chung một vùng.</div>
+        </div>
+        <div class="col-lg-8">
+          <div class="row row-cols-2 g-2">
+            <div class="col"><figure class="panel"><canvas class="roi-cv" data-roi="gt"></canvas><figcaption><b>Ground Truth</b></figcaption></figure></div>
+            <div class="col"><figure class="panel f-ideal"><canvas class="roi-cv" data-roi="ideal"></canvas><figcaption><b>Ideal</b></figcaption></figure></div>
+            <div class="col"><figure class="panel f-gaussian"><canvas class="roi-cv" data-roi="gaussian"></canvas><figcaption><b>Gaussian</b></figcaption></figure></div>
+            <div class="col"><figure class="panel f-butter"><canvas class="roi-cv" data-roi="butterworth"></canvas><figcaption><b>Butterworth</b></figcaption></figure></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Bảng số liệu -->
+    <div class="blk mt-4" data-slide="table" data-title="Bảng số liệu">
+      <h5>4 · Bảng số liệu tại D₀ hiện tại</h5>
+      <div class="table-scroll"><table class="table metric-table big align-middle" id="metricTable"></table></div>
+      <div class="legend small" id="metricLegend"></div>
+    </div>
+
+    <!-- Kiểm chứng -->
+    <div class="blk card mt-4" data-slide="verify" data-title="Kiểm chứng độ chính xác"><div class="card-body">
+      <h5 class="mb-3">KIỂM CHỨNG ĐỘ CHÍNH XÁC</h5>
+      <div id="verifyBody"></div>
+    </div></div>
+
+    <!-- 5. Nhận xét -->
+    <div class="blk card mt-4 comments" data-slide="conclusion" data-title="Nhận xét và kết luận"><div class="card-body">
+      <h5>5 · Nhận xét tự động</h5>
+      <ul class="mb-0" id="comments"></ul>
+    </div></div>
+
+    <!-- 6. Biểu đồ khảo sát -->
+    <div class="blk mt-4" data-slide="charts" data-title="Khảo sát biến thiên theo D₀">
+      <h5>6 · Khảo sát biến thiên theo D₀</h5>
+      <div class="card mb-3"><div class="card-body">
+        <div class="d-flex flex-wrap align-items-end gap-3">
+          <div class="nf"><label for="swMin">D₀ nhỏ nhất</label><input type="number" id="swMin" class="form-control form-control-sm" value="4" min="1"></div>
+          <div class="nf"><label for="swMax">D₀ lớn nhất</label><input type="number" id="swMax" class="form-control form-control-sm" value="150" min="2"></div>
+          <div class="nf"><label for="swSteps">Số điểm</label><input type="number" id="swSteps" class="form-control form-control-sm" value="12" min="3" max="30"></div>
+          <div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="swLog" checked><label class="form-check-label small" for="swLog">Trục D₀ thang log</label></div>
+          <button class="btn btn-dark btn-sm" id="btnSweep" data-act="runSweep">Chạy khảo sát</button>
+          <button class="btn btn-outline-danger btn-sm" id="btnStop" disabled>Dừng</button>
+          <button class="btn btn-outline-dark btn-sm" id="btnCsv" disabled>Tải CSV</button>
+          <div class="flex-grow-1" style="min-width:160px">
+            <div class="progress" style="height:8px"><div class="progress-bar" id="swProg" style="width:0%"></div></div>
+            <div class="small text-muted" id="swStatus">Chưa chạy. Mỗi lần khảo sát cố định ảnh, σ, seed, Canny, dung sai và bậc n; chỉ D₀ thay đổi.</div>
+          </div>
+        </div>
+      </div></div>
+      <div class="row g-3" id="sweepCharts">
+        <div class="col-lg-6"><div class="card"><div class="card-body"><div class="ctitle">01 · PSNR (dB) <span class="best-note" data-note="psnr">↑ cao hơn tốt hơn</span></div><div class="chart-box tall"><canvas id="ch-psnr"></canvas></div></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-body"><div class="ctitle">02 · SSIM <span class="best-note" data-note="ssim">↑ cao hơn tốt hơn</span></div><div class="chart-box tall"><canvas id="ch-ssim"></canvas></div></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-body"><div class="ctitle">03 · F1 biên Canny <span class="best-note" data-note="edge_f1">↑ cao hơn tốt hơn</span></div><div class="chart-box tall"><canvas id="ch-edge_f1"></canvas></div></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-body"><div class="ctitle">04 · Độ nét Laplacian <span class="best-note" data-note="sharpness">đường đứt xám = Ground Truth; cao ≠ tốt (nhiễu làm tăng)</span></div><div class="chart-box tall"><canvas id="ch-sharpness"></canvas></div></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-body"><div class="ctitle">05 · Năng lượng giữ lại (%) <span class="best-note" data-note="energy">đơn điệu theo D₀, không có điểm tốt nhất</span></div><div class="chart-box tall"><canvas id="ch-energy"></canvas></div></div></div></div>
+        <div class="col-lg-6"><div class="card"><div class="card-body"><div class="ctitle">06 · Ringing (%) <span class="best-note" data-note="overshoot_pct">↓ thấp hơn tốt hơn · ★ = đỉnh ringing</span></div><div class="chart-box tall"><canvas id="ch-overshoot_pct"></canvas></div></div></div></div>
+      </div>
+      <div class="small text-muted mt-1">Rê chuột để xem giá trị tại từng D₀. Dấu ★ đánh dấu D₀ tốt nhất <b>của từng bộ lọc trên từng chỉ số</b>; vạch xám đứt nét là D₀ đang chọn.
+        Mỗi chỉ số có D₀ tối ưu riêng nên không có một D₀ tốt nhất chung.</div>
+      <div class="table-scroll mt-3"><table class="table metric-table align-middle" id="bestTable"></table></div>
+    </div>
+
+    <!-- 7. Xuất dữ liệu -->
+    <div class="blk card mt-4" data-slide="export" data-title="Xuất dữ liệu"><div class="card-body">
+      <h5>7 · Xuất dữ liệu</h5>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-dark" id="btnZip">Tải toàn bộ kết quả (.zip)</button>
+        <button class="btn btn-outline-dark" data-act="csv2" id="btnCsv2" disabled>Tải CSV khảo sát D₀</button>
+      </div>
+      <p class="small text-muted mt-2 mb-0">Gói .zip gồm: tất cả ảnh (PNG), Difference Map gốc + bản khuếch đại (xám, heatmap), metrics.csv, band_energy.csv, params.json và kiem_chung.json.</p>
+    </div></div>
+  </section>
+</main>
+
+<footer class="text-center small text-muted py-4 border-top">
+  FastAPI · OpenCV · NumPy / SciPy · Chart.js · Plotly · Bootstrap 5 — đề tài môn Xử lý ảnh và thị giác máy tính
+</footer>
+
+<!-- Lightbox -->
+<div class="modal fade" id="lightbox" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-fullscreen"><div class="modal-content bg-dark">
+    <div class="modal-header border-0 py-2">
+      <div class="text-white small" id="lbTitle"></div>
+      <div class="ms-auto d-flex gap-2">
+        <button class="btn btn-sm btn-outline-light" id="lbFit">100%</button>
+        <a class="btn btn-sm btn-outline-light" id="lbDl" download>⬇ Tải ảnh</a>
+        <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Đóng</button>
+      </div>
+    </div>
+    <div class="modal-body p-2 lb-body"><img id="lbImg" alt=""></div>
+  </div></div>
+</div>
+
+<!-- Thanh điều hướng trình chiếu -->
+<div id="presentBar" class="d-none">
+  <button class="btn btn-light btn-sm" id="pPrev">◀</button>
+  <span id="pTitle"></span>
+  <span class="text-white-50" id="pIdx"></span>
+  <button class="btn btn-light btn-sm" id="pNext">▶</button>
+  <button class="btn btn-outline-light btn-sm" id="pAuto">Tự chạy</button>
+  <button class="btn btn-outline-light btn-sm" id="pExit">Thoát (Esc)</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<script src="/static/app.js?v=5"></script>
+</body>
+</html>
